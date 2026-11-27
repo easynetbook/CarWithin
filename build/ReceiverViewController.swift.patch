@@ -1,0 +1,173 @@
+--- CarWithin-source-original/App/ReceiverViewController.swift	2026-11-28 00:14:40.776968000 +0800
++++ CarWithin-source/App/ReceiverViewController.swift	2026-11-28 00:32:18.523020500 +0800
+@@ -250,8 +250,17 @@
+     }
+     private let carLifeCard = UIStackView()
+     private let airPlayCard = UIStackView()
++    private let yilianCard = UIStackView()
+     private let carLifeCardStatus = UILabel()
+     private let airPlayCardStatus = UILabel()
++    private let yilianCardStatus = UILabel()
++    private let yilianAddressField = UITextField()
++    private let yilianStatus = StatusLabel()
++    private let yilianProfileControl = UISegmentedControl(items: [YilianProfile.headUnit720.title, YilianProfile.headUnit1080.title])
++    private func updateYilianStatus(_ message: String) {
++        yilianStatus.text = message
++        yilianCardStatus.text = message
++    }
+     private let airPlayRoutePicker = AVRoutePickerView()
+     private let airPlayRetryButton = UIButton(type: .system)
+     private let browserURLLabel = UILabel()
+@@ -277,15 +286,16 @@
+     private let headUnitOutput = ChoiceMenu(items: HeadUnitOutput.menuOrder.map(\.title))
+     private enum HeadUnitOutput: Int {
+         // Persisted in headUnitOutputV2. Append new modes after existing values.
+-        case browser, carLife, airPlay, tailing, ninebot, zeeho, ninebotSeven, ninebot43, zeehoSEPlus, zeehoAE2, cfmoto5, cfmoto62, cfmoto700MT, cfmoto800MT, cfmoto675SRR, benelliTRK, vogeDS800X, zontes368E, zontes368G, zontes703RR, qjSRT550, kove625X, moriniXCape1200, kove450Rally, kove800X, shouqu, zeehoAE4i, koveInstrument
++        case browser, carLife, airPlay, tailing, ninebot, zeeho, ninebotSeven, ninebot43, zeehoSEPlus, zeehoAE2, cfmoto5, cfmoto62, cfmoto700MT, cfmoto800MT, cfmoto675SRR, benelliTRK, vogeDS800X, zontes368E, zontes368G, zontes703RR, qjSRT550, kove625X, moriniXCape1200, kove450Rally, kove800X, shouqu, zeehoAE4i, koveInstrument, yilian
+         // Display order is independent of the persisted raw values above.
+-        static let menuOrder: [Self] = [.browser, .carLife, .airPlay, .ninebot43, .ninebot, .ninebotSeven, .tailing, .zeeho, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i, .cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto675SRR, .shouqu, .benelliTRK, .vogeDS800X, .zontes368E, .zontes368G, .zontes703RR, .qjSRT550, .kove625X, .koveInstrument, .moriniXCape1200, .kove450Rally, .kove800X]
++        static let menuOrder: [Self] = [.browser, .carLife, .airPlay, .yilian, .ninebot43, .ninebot, .ninebotSeven, .tailing, .zeeho, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i, .cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto675SRR, .shouqu, .benelliTRK, .vogeDS800X, .zontes368E, .zontes368G, .zontes703RR, .qjSRT550, .kove625X, .koveInstrument, .moriniXCape1200, .kove450Rally, .kove800X]
+         var menuIndex: Int { Self.menuOrder.firstIndex(of: self)! }
+         var title: String {
+             switch self {
+             case .browser: return CWL("浏览器")
+             case .carLife: return "CarLife"
+             case .airPlay: return "AirPlay"
++            case .yilian: return CWL("亿联")
+             case .ninebot43: return CWL("九号 4.3 寸")
+             case .ninebot: return CWL("九号 5 寸")
+             case .ninebotSeven: return CWL("九号 7 寸")
+@@ -337,7 +347,7 @@
+             }
+         }
+         var cfmoto: Bool { self == .cfmoto5 || self == .cfmoto62 }
+-        var usesInstrumentWiFi: Bool { motorcycleProfile != nil || cfmoto || self == .tailing || zeehoProfile != nil || ninebotMode != nil }
++        var usesInstrumentWiFi: Bool { motorcycleProfile != nil || cfmoto || self == .tailing || zeehoProfile != nil || ninebotMode != nil || self == .yilian }
+     }
+     private var airPlayStreamID: UUID?
+     private var airPlayStreamURL: URL?
+@@ -598,6 +608,16 @@
+         carLifeCard.addArrangedSubview(carLifeSettings)
+         stack.addArrangedSubview(carLifeCard)
+ 
++        configureConnectionCard(yilianCard, title: CWL("亿联车机连接"), symbol: "car.rear.fill", color: .systemOrange,
++            instructions: CWL("iPhone 与车机连接同一 Wi-Fi。在车机点原有「亿连 / EasyConnection」入口，再启动本机 CarPlay。车机不需要安装新软件。"),
++            status: yilianCardStatus)
++        let yilianSettings = UIButton(type: .system)
++        yilianSettings.configuration = .tinted()
++        yilianSettings.configuration?.title = CWL("连接设置")
++        yilianSettings.addAction(UIAction { [weak self] _ in self?.revealSettings(output: true) }, for: .touchUpInside)
++        yilianCard.addArrangedSubview(yilianSettings)
++        stack.addArrangedSubview(yilianCard)
++
+         configureConnectionCard(zeehoCard, title: "极核仪表连接", symbol: "scooter", color: .systemBlue,
+             instructions: CWL("先在 CarWithin 点“启动本机 CarPlay”。若仪表没出画，保持 CarWithin 运行，再去极核 APP 打开仪表投屏导航。仪表出画后立刻切回或划掉极核 APP。"), status: zeehoCardStatus)
+         let zeehoSettings = UIButton(type: .system)
+@@ -793,6 +813,10 @@
+             guard let self, self.running, self.outputMode == .carLife else { return }
+             self.updateCarLifeStatus(message)
+         }
++        receiver.onYilianState = { [weak self] message in
++            guard let self, self.running, self.outputMode == .yilian else { return }
++            self.updateYilianStatus(message)
++        }
+         receiver.onBrowserDisplay = { [weak self] display, viewerID in self?.browserReportedDisplay(display, viewerID: viewerID) }
+         receiver.onBrowserStruggling = { [weak self] peer, reason in self?.browserStruggling(peer: peer, reason: reason) }
+         receiver.onCarUIRequested = { [weak self] in
+@@ -997,6 +1021,12 @@
+             let icon = ReceiverConfiguration.iconSizes[max(0, iconSizeControl.selectedSegmentIndex)].widthMM
+             return DisplayPlan(width: 960, height: 544, fps: 30, codec: .h264, iconWidthMM: icon)
+         }
++        if outputMode == .yilian {
++            // 亿联车机：本机先以规格档位编码，车机协商后由 YilianOutput 切到实际尺寸。
++            let icon = ReceiverConfiguration.iconSizes[max(0, iconSizeControl.selectedSegmentIndex)].widthMM
++            let profile: YilianProfile = yilianProfileControl.selectedSegmentIndex == 1 ? .headUnit1080 : .headUnit720
++            return DisplayPlan(width: profile.encodeWidth, height: profile.encodeHeight, fps: profile.fps, codec: .h264, iconWidthMM: icon)
++        }
+         let cap = selectedResolution()
+         let portrait = UIDevice.current.userInterfaceIdiom == .pad && orientationControl.selectedSegmentIndex == 1
+         var width = portrait ? cap.height : cap.width, height = portrait ? cap.width : cap.height
+@@ -1247,6 +1277,7 @@
+         if !running { updateTailingStatus(CWL("等待启动 CarPlay · 仪表 IP：{1}", [String(describing: tailingAddressField.text ?? "192.168.1.1")])) }
+         carLifeCard.isHidden = !showsLocalOutput || outputMode != .carLife
+         airPlayCard.isHidden = !showsLocalOutput || outputMode != .airPlay
++        yilianCard.isHidden = !showsLocalOutput || outputMode != .yilian
+         browserCard.isHidden = outputMode != .browser || !videoOutputSwitch.isOn
+         guard outputMode == .browser, videoOutputSwitch.isOn else { return }
+         refreshBrowserAddressLabels()
+@@ -1342,6 +1373,10 @@
+         config.carLifeEnabled = outputMode == .carLife
+         let carLifeAddress = (carLifeAddressField.text ?? "").trimmingCharacters(in: .whitespaces)
+         config.carLifeAddress = !config.carLifeEnabled || carLifeAddress.isEmpty ? nil : carLifeAddress
++        config.yilianEnabled = outputMode == .yilian
++        let yilianAddress = (yilianAddressField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
++        config.yilianAddress = !config.yilianEnabled || yilianAddress.isEmpty ? nil : yilianAddress
++        config.yilianProfile = yilianProfileControl.selectedSegmentIndex == 1 ? .headUnit1080 : .headUnit720
+     }
+     @objc private func toggleSettings() { revealSettings() }
+     @objc private func driveChanged() {
+@@ -2028,6 +2063,8 @@
+         ninebot43AddressField.isEnabled = value
+         tailingAddressField.isEnabled = value
+         carLifeAddressField.isEnabled = value
++        yilianAddressField.isEnabled = value
++        yilianProfileControl.isEnabled = value
+     }
+     @objc private func willResignActive() {
+         guard running else { return }
+@@ -2219,6 +2256,7 @@
+     /// settings pages; the rest of this controller reads them directly.
+     fileprivate func configureSettingsControls() {
+         let brands: [(String, [HeadUnitOutput])] = [
++            (CWL("亿联"), [.yilian]),
+             (CWL("九号"), [.ninebot43, .ninebot, .ninebotSeven]),
+             (CWL("台铃"), [.tailing]),
+             (CWL("极核"), [.zeeho, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i]),
+@@ -2335,7 +2373,13 @@
+         carLifeAddressField.text = defaults.string(forKey: "carLifeAddress")
+         carLifeAddressField.keyboardType = .decimalPad
+         carLifeAddressField.addTarget(self, action: #selector(saveHeadUnitOutput), for: .editingDidEnd)
++        yilianAddressField.text = defaults.string(forKey: "yilianAddress")
++        yilianAddressField.keyboardType = .decimalPad
++        yilianAddressField.addTarget(self, action: #selector(saveHeadUnitOutput), for: .editingDidEnd)
++        yilianProfileControl.selectedSegmentIndex = defaults.object(forKey: "yilianProfile") as? Int ?? 0
++        yilianProfileControl.addTarget(self, action: #selector(saveHeadUnitOutput), for: .valueChanged)
+         updateCarLifeStatus(CWL("等待启动 CarPlay。"))
++        updateYilianStatus(CWL("等待启动 CarPlay。"))
+         updateAirPlayStatus(CWL("等待启动 CarPlay。"))
+         videoOutputSwitch.isOn = defaults.object(forKey: "videoOutputEnabled") as? Bool ?? true
+         videoOutputSwitch.addTarget(self, action: #selector(videoOutputToggled), for: .valueChanged)
+@@ -2373,6 +2417,8 @@
+     @objc private func saveHeadUnitOutput() {
+         UserDefaults.standard.set(outputMode.rawValue, forKey: "headUnitOutputV2")
+         UserDefaults.standard.set(carLifeAddressField.text ?? "", forKey: "carLifeAddress")
++        UserDefaults.standard.set(yilianAddressField.text ?? "", forKey: "yilianAddress")
++        UserDefaults.standard.set(yilianProfileControl.selectedSegmentIndex, forKey: "yilianProfile")
+         UserDefaults.standard.set(zeehoAddressField.text ?? "", forKey: "zeehoAddress")
+         UserDefaults.standard.set(zeehoSEPlusAddressField.text ?? "", forKey: "zeehoSEPlusAddress")
+         UserDefaults.standard.set(cfmotoAddressField.text ?? "", forKey: "cfmotoAddress")
+@@ -3064,6 +3110,7 @@
+             case .browser: return browserOutputSections()
+             case .carLife: return carLifeOutputSections()
+             case .airPlay: return airPlayOutputSections()
++            case .yilian: return yilianOutputSections()
+             case .tailing: return tailingOutputSections()
+             case .zeeho, .zeehoAE4i, .zeehoSEPlus, .zeehoAE2:
+                 let name: String
+@@ -3306,6 +3353,16 @@
+         ]
+     }
+ 
++    private func yilianOutputSections() -> [SettingsSection] {
++        [
++            SettingsSection(CWL("亿联车机"), footer: CWL("亿联车机直连：iPhone 与车机同一 Wi-Fi，车机停在「亿连 / EasyConnection」页面即可，不需要在车机装新软件。Bonjour 自动发现 `_EasyConn._tcp.`，失败时回退填写的 IP 或本机网关。"), [
++                .field(CWL("车机 IP 地址"), yilianAddressField, placeholder: CWL("留空自动发现")),
++                .control(CWL("画面规格"), icon: ("aspectratio", .systemOrange), yilianProfileControl)
++            ]),
++            SettingsSection(CWL("连接状态"), footer: CWL("H.264 逐帧推送，默认 1280×720@30 FPS；实际尺寸由车机协商。声音走 iPhone 或蓝牙；车机触屏暂不反控，操作在 iPhone 上完成。"), [.note(yilianStatus)])
++        ]
++    }
++
+     private func browserOutputSections() -> [SettingsSection] {
+         let controls: [SettingsRow] = [
+             .control(CWL("局域网接收页"), icon: ("globe", .systemTeal), videoOutputSwitch)
