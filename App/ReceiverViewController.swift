@@ -55,7 +55,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }()
     private var receivesAudioFromAnotherDevice: Bool { modeControl.selectedSegmentIndex == 0 }
     private var soundOutput: SoundOutput {
-        if outputMode == .carLife || outputMode == .airPlay || outputMode.usesInstrumentWiFi { return .phone }
+        if outputMode == .carLife || outputMode.isAirPlayLike || outputMode.usesInstrumentWiFi { return .phone }
         if selectedSoundOutput == .carWithin && !receivesAudioFromAnotherDevice { return .phone }
         if selectedSoundOutput == .browser && !videoOutputSwitch.isOn { return .phone }
         return selectedSoundOutput
@@ -237,15 +237,18 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private let headUnitOutput = ChoiceMenu(items: HeadUnitOutput.menuOrder.map(\.title))
     private enum HeadUnitOutput: Int {
         // Persisted in headUnitOutputV2. Append new modes after existing values.
-        case browser, carLife, airPlay, tailing, ninebot, zeeho, ninebotSeven, ninebot43, zeehoSEPlus, zeehoAE2, cfmoto5, cfmoto62
+        case browser, carLife, airPlay, yilian, tailing, ninebot, zeeho, ninebotSeven, ninebot43, zeehoSEPlus, zeehoAE2, cfmoto5, cfmoto62
         // Display order is independent of the persisted raw values above.
-        static let menuOrder: [Self] = [.browser, .carLife, .airPlay, .ninebot43, .ninebot, .ninebotSeven, .tailing, .zeeho, .zeehoSEPlus, .zeehoAE2, .cfmoto5, .cfmoto62]
+        static let menuOrder: [Self] = [.browser, .carLife, .airPlay, .yilian, .ninebot43, .ninebot, .ninebotSeven, .tailing, .zeeho, .zeehoSEPlus, .zeehoAE2, .cfmoto5, .cfmoto62]
         var menuIndex: Int { Self.menuOrder.firstIndex(of: self)! }
+        /// 亿连通道与 AirPlay 实验通道共用 HLS + AVPlayer external playback 链路。
+        var isAirPlayLike: Bool { self == .airPlay || self == .yilian }
         var title: String {
             switch self {
             case .browser: return CWL("浏览器")
             case .carLife: return "CarLife"
             case .airPlay: return "AirPlay"
+            case .yilian: return CWL("亿连车机")
             case .ninebot43: return CWL("九号 4.3 寸")
             case .ninebot: return CWL("九号 5 寸")
             case .ninebotSeven: return CWL("九号 7 寸")
@@ -278,6 +281,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     }
     private var airPlayStreamID: UUID?
     private var airPlayStreamURL: URL?
+    /// 亿连通道：发现局域网内的亿连/AirPlay 接收端（仅用于状态提示与引导选择路由）。
+    private let yilianDiscovery = YilianDiscovery()
     private var airPlayPlayer: AVPlayer?
     private var airPlayRouteObservation: NSKeyValueObservation?
     private var airPlayItemObservation: NSKeyValueObservation?
@@ -651,7 +656,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         receiver.onControlConnected = { [weak self] in self?.sameDevice.didConnectControl() }
         receiver.onVideo = { [weak self] data, codec in
             guard let self, self.running else { return }
-            if self.outputMode == .airPlay { self.airPlayLastVideoAt = ProcessInfo.processInfo.systemUptime }
+            if self.outputMode.isAirPlayLike { self.airPlayLastVideoAt = ProcessInfo.processInfo.systemUptime }
             // Nothing local is visible in the background without PiP: save the decoding work.
             // The browser output is fed before this callback and keeps running.
             if (self.outputMode == .zeehoSEPlus && UIApplication.shared.applicationState != .active)
@@ -731,7 +736,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         receiver.onVideoOutputState = { [weak self] message in
             self?.portStatus.text = message
             self?.browserViewersLabel.text = message
-            if let self, self.outputMode == .airPlay, self.running, !self.airPlayReady { self.updateAirPlayStatus(message) }
+            if let self, self.outputMode.isAirPlayLike, self.running, !self.airPlayReady { self.updateAirPlayStatus(message) }
         }
         pictureInPicture.onLog = { [weak self] in self?.log($0) }
         pictureInPicture.onFailure = { [weak self] in
@@ -1029,7 +1034,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     @objc private func saveBrowserPorts() {
         guard !running, let browserPort else { return }
         let defaults = UserDefaults.standard
-        if outputMode == .airPlay {
+        if outputMode.isAirPlayLike {
             defaults.set(Int(browserPort), forKey: "videoOutputPort")
             return
         }
@@ -1132,7 +1137,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         videoOutputSwitch.isEnabled = !running && outputMode == .browser
         videoOutputPortField.isEnabled = !running && outputMode == .browser && videoOutputSwitch.isOn
         secureVideoOutputPortField.isEnabled = videoOutputPortField.isEnabled
-        if outputMode == .airPlay {
+        if outputMode.isAirPlayLike {
             videoOutputPortField.isEnabled = !running
             if !running {
                 updateAirPlayStatus(browserPort == nil ? CWL("播放端口请输入 1–65535。") : CWL("等待启动 CarPlay。"))
@@ -1203,7 +1208,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             : followsCarScreen ? (screen.map { CWL("车机屏幕 {1}", [String(describing: $0.title)]) } ?? CWL("尚无车机屏幕，用固定分辨率")) : CWL("固定尺寸")
         log(CWL("画面计划：{1}×{2} @ {3} FPS {4}（{5}{6}）", [String(describing: plan.width), String(describing: plan.height), String(describing: plan.fps), String(describing: plan.codec.displayName), String(describing: source), String(describing: lightLevel > 0 ? CWL("，减轻档 {1}", [String(describing: lightLevel)]) : "")]))
         config.browserAudio = soundOutput == .browser && config.videoOutputPort != nil && outputMode == .browser
-        if outputMode == .airPlay, config.videoOutputPort != nil { config.airPlayStreamID = UUID() }
+        if outputMode.isAirPlayLike, config.videoOutputPort != nil { config.airPlayStreamID = UUID() }
         if let profile = outputMode.zeehoProfile {
             config.zeehoProfile = profile
             config.zeehoFrameRate = selectedZeehoFrameRate
@@ -1559,7 +1564,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             }
             outputPort = browserPort
             httpsPort = secureBrowserPort
-        } else if outputMode == .airPlay {
+        } else if outputMode.isAirPlayLike {
             guard let browserPort else {
                 revealSettings(output: true)
                 return
@@ -1756,6 +1761,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         airPlayPlayer?.allowsExternalPlayback = false
         airPlayPlayer = nil
         airPlayStreamID = nil; airPlayStreamURL = nil
+        yilianDiscovery.stop()
         airPlayRetryButton.isHidden = true
         updateAirPlayStatus(CWL("等待启动 CarPlay。"))
         updateCarLifeStatus(CWL("等待启动 CarPlay。"))
@@ -2799,6 +2805,7 @@ extension ReceiverViewController {
             case .browser: return browserOutputSections()
             case .carLife: return carLifeOutputSections()
             case .airPlay: return airPlayOutputSections()
+            case .yilian: return airPlayOutputSections()
             case .tailing: return tailingOutputSections()
             case .zeeho, .zeehoSEPlus, .zeehoAE2:
                 let name = outputMode == .zeehoAE2 ? "极核 AE2 Pro 5 寸" : outputMode == .zeehoSEPlus ? "极核 AE4 SE+ 升级版 5/5.5 寸" : CWL("极核 AE4 MAX2+ 6.2 寸")
@@ -2871,7 +2878,12 @@ extension ReceiverViewController {
         guard let id = configuration.airPlayStreamID, let port = configuration.videoOutputPort else { return }
         airPlayStreamID = id
         airPlayStreamURL = URL(string: "http://\(configuration.address):\(port)/airplay/\(id.uuidString)/master.m3u8")
-        updateAirPlayStatus(CWL("正在准备直播画面…"))
+        if outputMode == .yilian {
+            yilianDiscovery.start()
+            updateAirPlayStatus(CWL("正在搜索亿连/AirPlay 接收端…就绪后请点 AirPlay 图标选择车机。"))
+        } else {
+            updateAirPlayStatus(CWL("正在准备直播画面…"))
+        }
     }
 
     private var airPlaySourceIsStale: Bool {
@@ -2880,7 +2892,7 @@ extension ReceiverViewController {
     }
 
     private func retryAirPlayTransport() {
-        guard running, outputMode == .airPlay else { return }
+        guard running, outputMode.isAirPlayLike else { return }
         if airPlaySourceIsStale {
             // Reloading old HLS segments cannot restore the CarPlay producer.
             restartCarPlay(reason: CWL("AirPlay 长时间未收到新画面，重新建立 CarPlay 会话"))
@@ -2942,7 +2954,7 @@ extension ReceiverViewController {
     }
 
     private func refreshAirPlayPlaybackStatus() {
-        guard running, outputMode == .airPlay, airPlayReady, let player = airPlayPlayer,
+        guard running, outputMode.isAirPlayLike, airPlayReady, let player = airPlayPlayer,
               let item = player.currentItem else { return }
         #if DEBUG
         let outputs = AVAudioSession.sharedInstance().currentRoute.outputs.map { "\($0.portType.rawValue)/\($0.portName)" }.joined(separator: ", ")
