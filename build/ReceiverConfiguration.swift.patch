@@ -1,0 +1,32 @@
+--- CarWithin-source-original/App/ReceiverConfiguration.swift	2026-11-28 00:14:40.533925100 +0800
++++ CarWithin-source/App/ReceiverConfiguration.swift	2026-11-28 00:30:20.489219700 +0800
+@@ -49,6 +49,11 @@
+     var tailingPhoneInfo: TailingPhoneInfo?
+     var carLinkRelayAddress: String?
+     static let carLinkRelayPort: UInt16 = 24890
++    /// 亿联车机直连（EasyConn/PXC，独立输出）：启用开关由输出模式决定，字段在此集中定义。
++    var yilianEnabled = false
++    /// 车机 IPv4；nil/空表示先 Bonjour 发现，失败后回退本机网关。
++    var yilianAddress: String?
++    var yilianProfile: YilianProfile = .headUnit720
+     /// Physical width declared to the iPhone; larger values fit more (smaller) icons per page.
+     var widthPhysicalMM = CarPlayInfo.defaultWidthPhysicalMM
+     var browserPerformance: BrowserPerformance = .auto
+@@ -212,6 +217,17 @@
+                 throw ConfigurationError(CWL("请输入 CarLink 中继的 IPv4 地址。"))
+             }
+         }
++        if yilianEnabled, let yilianAddress, !yilianAddress.isEmpty {
++            var target = in_addr()
++            guard inet_pton(AF_INET, yilianAddress, &target) == 1,
++                  yilianAddress != address,
++                  !yilianAddress.hasPrefix("127."), !yilianAddress.hasPrefix("0."),
++                  !yilianAddress.hasPrefix("169.254."),
++                  UInt32(bigEndian: target.s_addr) < 0xe0000000,
++                  !yilianAddress.hasSuffix(".0"), !yilianAddress.hasSuffix(".255") else {
++                throw ConfigurationError(CWL("请输入亿联车机真实的 IPv4 地址（不能用网段地址 .0 或广播地址 .255），留空则自动发现。"))
++            }
++        }
+         guard requiresWiFiCredentials else { return }
+         guard !ssid.isEmpty, ssid.utf8.count <= 32 else {
+             throw ConfigurationError(ssid.isEmpty ? CWL("启动前请输入 Wi-Fi 名称。") : CWL("Wi-Fi 名称不能超过 32 个 UTF-8 字节。"))
