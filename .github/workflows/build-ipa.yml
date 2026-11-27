@@ -1,0 +1,60 @@
+name: Build unsigned IPA
+
+# 用途：在 GitHub 免费提供的 macOS 云服务器上编译 CarWithin（含亿连通道补丁），
+# 产出未签名 IPA 供 Sideloadly / AltStore / TrollStore 侧载。
+# 触发方式：Actions 页面手动 Run workflow，或推送到 main 时自动运行。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build (no codesign)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project TDSCarKit.xcodeproj \
+            -scheme TDSCarKit \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            ENABLE_USER_SCRIPT_SANDBOXING=YES \
+            build | tee build.log | tail -40
+
+      - name: Package unsigned IPA
+        run: |
+          APP=$(find build/Build/Products -maxdepth 2 -name "TDSCarKit.app" -type d | head -1)
+          if [ -z "$APP" ]; then echo "未找到编译产物 .app"; exit 1; fi
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry CarWithin-yilian-unsigned.ipa Payload
+          ls -lh CarWithin-yilian-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarWithin-yilian-unsigned-ipa
+          path: CarWithin-yilian-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Upload build log (编译失败时用于排查)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
